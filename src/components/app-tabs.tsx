@@ -6,7 +6,7 @@ import {
   TabTriggerSlotProps,
   TabListProps,
 } from 'expo-router/ui';
-import { Clock, House, PlusCircle, User } from 'lucide-react-native';
+import { Clock, House, PlusCircle } from 'lucide-react-native';
 import type { ComponentType } from 'react';
 import { Pressable, StyleSheet, View, useColorScheme } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -42,13 +42,7 @@ const tabs = [
     label: 'History',
     icon: Clock,
   },
-  {
-    name: 'profile',
-    href: '/profile',
-    label: 'Profile',
-    icon: User,
-  },
-];
+] as const;
 
 export default function AppTabs() {
   return (
@@ -71,31 +65,49 @@ export function TabButton({ icon: Icon, label, isFocused, ...props }: TabButtonP
   const scheme = useColorScheme();
   const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
   const tintColor = isFocused ? colors.text : colors.textSecondary;
+  const selectedBackground = isFocused ? colors.backgroundElement : 'transparent';
 
   return (
     <Pressable
       {...props}
       accessibilityRole="button"
       accessibilityState={{ selected: isFocused }}
-      style={({ pressed }) => [styles.tabButton, pressed && styles.pressed]}>
-      <Icon color={tintColor} size={26} strokeWidth={isFocused ? 2.5 : 1.75} />
+      style={({ pressed }) => [
+        styles.tabButton,
+        { backgroundColor: selectedBackground },
+        pressed && styles.pressed,
+      ]}>
+      <Icon color={tintColor} size={24} strokeWidth={isFocused ? 2.25 : 1.75} />
       <ThemedText
         type={isFocused ? 'smallBold' : 'small'}
         themeColor={isFocused ? 'text' : 'textSecondary'}
         style={styles.tabLabel}>
         {label}
       </ThemedText>
-      <View style={[styles.activeIndicator, isFocused && styles.activeIndicatorVisible]} />
+      <View style={[styles.activeIndicator, isFocused && { backgroundColor: tintColor }]} />
     </Pressable>
   );
 }
 
 export function CustomTabList(props: TabListProps) {
+  const scheme = useColorScheme();
+  const colors = Colors[scheme === 'dark' ? 'dark' : 'light'];
   const insets = useSafeAreaInsets();
 
   return (
     <View {...props} style={[styles.tabListContainer, { paddingBottom: insets.bottom + Spacing.two }]}>
-      <ThemedView type="background" style={styles.innerContainer}>
+      <ThemedView
+        type="background"
+        style={[
+          styles.innerContainer,
+          {
+            borderColor: colors.backgroundElement,
+            boxShadow:
+              scheme === 'dark'
+                ? '0 8px 22px rgba(255, 255, 255, 0.04)'
+                : '0 10px 28px rgba(0, 0, 0, 0.08)',
+          },
+        ]}>
         {props.children}
       </ThemedView>
     </View>
@@ -108,45 +120,44 @@ const styles = StyleSheet.create({
   },
   tabListContainer: {
     position: 'absolute',
-    left: 0,
-    right: 0,
+    left: Spacing.four,
+    right: Spacing.four,
     bottom: 0,
-    paddingHorizontal: Spacing.four,
-    paddingTop: Spacing.two,
+    alignItems: 'center',
   },
   innerContainer: {
-    minHeight: 96,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
+    width: '100%',
+    maxWidth: 360,
+    minHeight: 74,
     flexDirection: 'row',
-    alignItems: 'flex-start',
+    alignItems: 'center',
     justifyContent: 'space-around',
-    paddingTop: Spacing.three,
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: -8 },
-    shadowOpacity: 0.06,
-    shadowRadius: 18,
-    elevation: 18,
+    paddingHorizontal: Spacing.two,
+    paddingVertical: Spacing.two,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: 30,
+    borderCurve: 'continuous',
   },
   tabButton: {
-    minWidth: 64,
-    minHeight: 72,
+    minWidth: 66,
+    minHeight: 60,
     alignItems: 'center',
-    justifyContent: 'flex-start',
+    justifyContent: 'center',
     gap: Spacing.half,
+    paddingHorizontal: Spacing.two,
+    paddingTop: Spacing.two,
+    borderRadius: 18,
+    borderCurve: 'continuous',
   },
   tabLabel: {
     textAlign: 'center',
   },
   activeIndicator: {
-    width: 54,
-    height: 7,
+    width: 28,
+    height: 3,
     borderRadius: 999,
-    marginTop: Spacing.three,
+    marginTop: Spacing.one,
     backgroundColor: 'transparent',
-  },
-  activeIndicatorVisible: {
-    backgroundColor: '#000000',
   },
   pressed: {
     opacity: 0.72,

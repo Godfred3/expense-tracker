@@ -1,17 +1,20 @@
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 
-const settings = ['Monthly budget', 'Categories', 'Export data'];
+const settings = ['Monthly budget', 'Categories', 'Export data', 'App lock'];
 
 export default function ProfileScreen() {
   const insets = useSafeAreaInsets();
+  const router = useRouter();
+  const routes = { 'Monthly budget': '/budget', Categories: '/categories', 'Export data': '/export', 'App lock': '/security-setup' } as const;
 
   return (
-    <ThemedView style={styles.screen}>
+    <ScrollView style={styles.screen}>
       <View
         style={[
           styles.content,
@@ -33,7 +36,7 @@ export default function ProfileScreen() {
 
         <ThemedView type="backgroundElement" style={styles.settingsCard}>
           {settings.map((item) => (
-            <Pressable key={item} style={({ pressed }) => [styles.settingRow, pressed && styles.pressed]}>
+            <Pressable key={item} onPress={() => router.push(routes[item as keyof typeof routes])} style={({ pressed }) => [styles.settingRow, pressed && styles.pressed]}>
               <ThemedText type="default">{item}</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
                 Edit
@@ -42,7 +45,7 @@ export default function ProfileScreen() {
           ))}
         </ThemedView>
       </View>
-    </ThemedView>
+    </ScrollView>
   );
 }
 

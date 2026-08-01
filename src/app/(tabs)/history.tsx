@@ -7,56 +7,41 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { formatCurrency, useTransactions } from '@/lib/transactions';
+import { useRouter } from 'expo-router';
 
 const filters = ['All', 'Expense', 'Income'];
 
-const transactions = [
-  {
-    group: 'Today',
-    total: '-$87.40',
-    items: [
-      { merchant: 'Freshmart Groceries', category: 'Food', time: '9:24 AM', amount: '-$42.80', tone: '#F59E0B' },
-      { merchant: 'Fuel Station', category: 'Transport', time: '7:50 AM', amount: '-$38.20', tone: '#3B82F6' },
-      { merchant: 'Coffee House', category: 'Food', time: '7:18 AM', amount: '-$6.40', tone: '#F59E0B' },
-    ],
-  },
-  {
-    group: 'Yesterday',
-    total: '+$1,136.00',
-    items: [
-      { merchant: 'Design contract', category: 'Income', time: '4:16 PM', amount: '+$1,200.00', tone: '#16A34A' },
-      { merchant: 'Fiber Internet', category: 'Bills', time: '8:00 AM', amount: '-$64.00', tone: '#8B5CF6' },
-    ],
-  },
-  {
-    group: 'June 25',
-    total: '-$118.90',
-    items: [
-      { merchant: 'Pharmacy Plus', category: 'Health', time: '6:42 PM', amount: '-$28.90', tone: '#10B981' },
-      { merchant: 'City Mall', category: 'Shopping', time: '1:05 PM', amount: '-$90.00', tone: '#EC4899' },
-    ],
-  },
-];
+type HistoryItem = { id: string; merchant: string; category: string; time: string; amount: string; tone: string };
 
 export default function HistoryScreen() {
   const insets = useSafeAreaInsets();
   const theme = useTheme();
+  const router = useRouter();
+  const { transactions: storedTransactions } = useTransactions();
   const [selectedFilter, setSelectedFilter] = useState('All');
+  const currentMonth = new Date();
+  const currentMonthTransactions = storedTransactions.filter((item) => {
+    const date = new Date(item.date);
+    return date.getFullYear() === currentMonth.getFullYear() && date.getMonth() === currentMonth.getMonth();
+  });
+  const totalIncome = currentMonthTransactions.filter((item) => item.type === 'income').reduce((sum, item) => sum + item.amount, 0);
+  const totalExpenses = currentMonthTransactions.filter((item) => item.type === 'expense').reduce((sum, item) => sum + item.amount, 0);
+  const monthLabel = currentMonth.toLocaleDateString([], { month: 'long' });
 
   const visibleTransactions = useMemo(() => {
-    if (selectedFilter === 'All') {
-      return transactions;
-    }
-
-    return transactions
-      .map((group) => ({
-        ...group,
-        items: group.items.filter((item) =>
-          selectedFilter === 'Income' ? item.amount.startsWith('+') : item.amount.startsWith('-'),
-        ),
-      }))
-      .filter((group) => group.items.length > 0);
-  }, [selectedFilter]);
+    const filtered = storedTransactions.filter((item) => selectedFilter === 'All' || (selectedFilter === 'Income' ? item.type === 'income' : item.type === 'expense'));
+    const grouped = filtered.reduce<Record<string, { group: string; total: number; items: HistoryItem[] }>>((groups, item) => {
+      const date = new Date(item.date);
+      const groupName = date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+      const group = groups[groupName] ?? { group: groupName, total: 0, items: [] };
+      group.total += item.type === 'income' ? item.amount : -item.amount;
+      group.items.push({ id: item.id, merchant: item.merchant, category: item.category, time: date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), amount: `${item.type === 'income' ? '+' : '-'}${formatCurrency(item.amount)}`, tone: item.type === 'income' ? '#16A34A' : '#64748B' });
+      groups[groupName] = group;
+      return groups;
+    }, {});
+    return Object.values(grouped).map((group) => ({ ...group, total: `${group.total >= 0 ? '+' : '-'}${formatCurrency(Math.abs(group.total))}` }));
+  }, [selectedFilter, storedTransactions]);
 
   return (
     <ScrollView
@@ -73,9 +58,10 @@ export default function HistoryScreen() {
           </ThemedText>
           <ThemedText type="subtitle">History</ThemedText>
         </View>
-        <Pressable
+          <Pressable
           accessibilityRole="button"
           accessibilityLabel="Search transactions"
+          onPress={() => router.push('/search')}
           style={({ pressed }) => [
             styles.iconButton,
             { backgroundColor: theme.backgroundElement, opacity: pressed ? 0.75 : 1 },
@@ -88,9 +74,9 @@ export default function HistoryScreen() {
         <View style={styles.summaryHeader}>
           <View>
             <ThemedText type="small" themeColor="textSecondary">
-              June movement
+              {monthLabel} movement
             </ThemedText>
-            <ThemedText type="title">$2,353.40</ThemedText>
+            <ThemedText type="title">{formatCurrency(totalIncome - totalExpenses)}</ThemedText>
           </View>
           <ThemedView type="backgroundSelected" style={styles.periodPill}>
             <CalendarRange size={16} color={theme.text} strokeWidth={2.2} />
@@ -107,7 +93,7 @@ export default function HistoryScreen() {
               <ThemedText type="small" themeColor="textSecondary">
                 Money in
               </ThemedText>
-              <ThemedText type="smallBold">$4,200</ThemedText>
+              <ThemedText type="smallBold">{formatCurrency(totalIncome)}</ThemedText>
             </View>
           </View>
           <View style={styles.metricItem}>
@@ -118,7 +104,7 @@ export default function HistoryScreen() {
               <ThemedText type="small" themeColor="textSecondary">
                 Money out
               </ThemedText>
-              <ThemedText type="smallBold">$1,847</ThemedText>
+              <ThemedText type="smallBold">{formatCurrency(totalExpenses)}</ThemedText>
             </View>
           </View>
         </View>
@@ -147,7 +133,8 @@ export default function HistoryScreen() {
         </View>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Open transaction filters"
+          accessibilityLabel="Reset transaction filters"
+          onPress={() => setSelectedFilter('All')}
           style={({ pressed }) => [
             styles.filterButton,
             { backgroundColor: theme.backgroundElement, opacity: pressed ? 0.75 : 1 },
@@ -156,7 +143,7 @@ export default function HistoryScreen() {
         </Pressable>
       </View>
 
-      {visibleTransactions.map((group) => (
+      {visibleTransactions.length ? visibleTransactions.map((group) => (
         <ThemedView key={group.group} type="backgroundElement" style={styles.listCard}>
           <View style={styles.groupHeader}>
             <ThemedText type="smallBold">{group.group}</ThemedText>
@@ -167,7 +154,7 @@ export default function HistoryScreen() {
             </ThemedText>
           </View>
           {group.items.map((transaction) => (
-            <View key={`${group.group}-${transaction.merchant}`} style={styles.row}>
+            <Pressable key={transaction.id} onPress={() => router.push(`/transaction/${transaction.id}`)} style={styles.row}>
               <View style={[styles.transactionIcon, { backgroundColor: transaction.tone }]}>
                 <ThemedText type="smallBold" style={styles.transactionIconText}>
                   {transaction.category.charAt(0)}
@@ -181,13 +168,14 @@ export default function HistoryScreen() {
               </View>
               <ThemedText
                 type="smallBold"
-                style={transaction.amount.startsWith('+') ? styles.positiveAmount : undefined}>
+                style={[styles.rowAmount, transaction.amount.startsWith('+') ? styles.positiveAmount : undefined]}
+                >
                 {transaction.amount}
               </ThemedText>
-            </View>
+            </Pressable>
           ))}
         </ThemedView>
-      ))}
+      )) : <ThemedView type="backgroundElement" style={styles.emptyState}><ThemedText type="subtitle">No transactions yet</ThemedText><ThemedText type="default" themeColor="textSecondary">Your saved expenses and income will appear here.</ThemedText><Pressable onPress={() => router.push('/add')} style={styles.emptyAction}><ThemedText type="smallBold" style={styles.activeFilterText}>Add transaction</ThemedText></Pressable></ThemedView>}
     </ScrollView>
   );
 }
@@ -230,6 +218,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'flex-start',
+    flexWrap: 'wrap',
     gap: Spacing.three,
   },
   periodPill: {
@@ -261,11 +250,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: Spacing.three,
   },
   filterChips: {
     flex: 1,
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: Spacing.two,
   },
   filterChip: {
@@ -313,12 +304,30 @@ const styles = StyleSheet.create({
   },
   rowMain: {
     flex: 1,
+    minWidth: 0,
     gap: Spacing.one,
+  },
+  rowAmount: {
+    flexShrink: 0,
   },
   positiveAmount: {
     color: '#16A34A',
   },
   negativeAmount: {
     color: '#EF4444',
+  },
+  emptyState: {
+    borderRadius: 28,
+    padding: Spacing.four,
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  emptyAction: {
+    minHeight: 44,
+    borderRadius: 999,
+    paddingHorizontal: Spacing.three,
+    backgroundColor: '#111827',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
 });

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter } from 'expo-router';
 import { Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CalendarDays, Check, ChevronDown, CircleDollarSign, Plus, ReceiptText, WalletCards } from 'lucide-react-native';
@@ -8,8 +8,10 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { useTransactions, type TransactionType } from '@/lib/transactions';
+import { useToast } from '@/components/toast';
 
-const categories = [
+const categoryOptions = [
   { label: 'Food', color: '#F59E0B' },
   { label: 'Transport', color: '#3B82F6' },
   { label: 'Bills', color: '#8B5CF6' },
@@ -23,13 +25,46 @@ const paymentMethods = ['Cash', 'Card', 'Mobile money'];
 export default function AddScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
+  const { date: dateParam, type: typeParam } = useLocalSearchParams<{ date?: string; type?: string }>();
   const theme = useTheme();
+  const { addTransaction, categories: savedCategories } = useTransactions();
+  const { showToast } = useToast();
+  const categories = savedCategories.map((label) => ({ label, color: categoryOptions.find((item) => item.label === label)?.color ?? '#64748B' }));
   const [amount, setAmount] = useState('');
   const [merchant, setMerchant] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('Food');
+  const [selectedCategory, setSelectedCategory] = useState(typeParam === 'income' ? 'Income' : '');
   const [selectedMethod, setSelectedMethod] = useState('Card');
+  const [selectedDate, setSelectedDate] = useState(dateParam ?? new Date().toISOString());
+  const [transactionType, setTransactionType] = useState<TransactionType>(typeParam === 'income' ? 'income' : 'expense');
+  const [saving, setSaving] = useState(false);
+  const visibleCategories = transactionType === 'income' ? [{ label: 'Income', color: '#16A34A' }] : categories;
 
-  const canSave = amount.trim().length > 0 && merchant.trim().length > 0;
+  const canSave = Number.isFinite(Number(amount)) && Number(amount) > 0 && merchant.trim().length > 0 && selectedCategory.length > 0;
+
+  const save = async () => {
+    if (!canSave || saving) return;
+    setSaving(true);
+    try {
+      await addTransaction({
+        type: transactionType,
+        amount: Number(amount),
+        merchant: merchant.trim(),
+        category: selectedCategory,
+        paymentMethod: selectedMethod,
+        date: selectedDate,
+      });
+      setAmount('');
+      setMerchant('');
+      setSelectedCategory(savedCategories[0] ?? '');
+      setSelectedMethod('Card');
+      setSelectedDate(new Date().toISOString());
+      setTransactionType('expense');
+      showToast(transactionType === 'income' ? 'Income saved.' : 'Expense saved.');
+      router.replace('/history');
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <ScrollView
@@ -45,18 +80,22 @@ export default function AddScreen() {
           <ThemedText type="small" themeColor="textSecondary">
             New transaction
           </ThemedText>
-          <ThemedText type="subtitle">Add expense</ThemedText>
+          <ThemedText type="subtitle">{transactionType === 'income' ? 'Add income' : 'Add expense'}</ThemedText>
         </View>
         <ThemedView type="backgroundElement" style={styles.headerIcon}>
           <ReceiptText size={22} color={theme.text} strokeWidth={2.3} />
         </ThemedView>
       </View>
 
+      <View style={styles.typeToggle}>
+        {(['expense', 'income'] as TransactionType[]).map((type) => <Pressable key={type} onPress={() => { setTransactionType(type); setSelectedCategory(type === 'income' ? 'Income' : 'Food'); }} style={[styles.typeChip, { backgroundColor: transactionType === type ? '#111827' : theme.backgroundElement }]}><ThemedText type="smallBold" style={transactionType === type ? styles.activeChipText : undefined}>{type === 'expense' ? 'Expense' : 'Income'}</ThemedText></Pressable>)}
+      </View>
+
       <ThemedView type="backgroundElement" style={styles.amountCard}>
         <View style={styles.amountLabelRow}>
           <CircleDollarSign size={20} color={theme.textSecondary} strokeWidth={2.2} />
           <ThemedText type="small" themeColor="textSecondary">
-            Amount spent
+            {transactionType === 'expense' ? 'Amount spent' : 'Amount received'}
           </ThemedText>
         </View>
         <View style={styles.amountInputRow}>
@@ -73,22 +112,27 @@ export default function AddScreen() {
             style={[styles.amountInput, { color: theme.text }]}
           />
         </View>
-        <ThemedView type="backgroundSelected" style={styles.datePill}>
+        <Pressable onPress={() => router.push({ pathname: '/date-picker', params: { type: transactionType } })}>
+          <ThemedView type="backgroundSelected" style={styles.datePill}>
           <CalendarDays size={16} color={theme.text} strokeWidth={2.2} />
-          <ThemedText type="smallBold">Today, June 27</ThemedText>
+          <ThemedText type="smallBold">{new Date(selectedDate).toLocaleDateString([], { dateStyle: 'medium' })}</ThemedText>
           <ChevronDown size={16} color={theme.textSecondary} strokeWidth={2.2} />
-        </ThemedView>
+          </ThemedView>
+        </Pressable>
       </ThemedView>
 
       <ThemedView type="backgroundElement" style={styles.card}>
         <View style={styles.sectionHeader}>
           <ThemedText type="smallBold">Category</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
-            Required
-          </ThemedText>
+          <View style={styles.categoryHeaderActions}>
+            <ThemedText type="small" themeColor="textSecondary">Required</ThemedText>
+            <Pressable onPress={() => router.push('/categories')} accessibilityRole="button" accessibilityLabel="Add a category">
+              <ThemedText type="smallBold">Add category</ThemedText>
+            </Pressable>
+          </View>
         </View>
         <View style={styles.chipGrid}>
-          {categories.map((category) => (
+          {visibleCategories.length ? visibleCategories.map((category) => (
             <Pressable
               key={category.label}
               accessibilityRole="button"
@@ -109,7 +153,7 @@ export default function AddScreen() {
                 {category.label}
               </ThemedText>
             </Pressable>
-          ))}
+          )) : <View style={styles.emptyCategory}><ThemedText type="small" themeColor="textSecondary">Add a category before recording an expense.</ThemedText><Pressable onPress={() => router.push('/categories')}><ThemedText type="smallBold">Manage categories</ThemedText></Pressable></View>}
         </View>
       </ThemedView>
 
@@ -120,7 +164,7 @@ export default function AddScreen() {
             accessibilityLabel="Merchant or note"
             value={merchant}
             onChangeText={setMerchant}
-            placeholder="e.g. Freshmart groceries"
+            placeholder="e.g. merchant or note"
             placeholderTextColor={theme.textSecondary}
             style={[styles.input, { color: theme.text, borderColor: theme.backgroundSelected }]}
           />
@@ -155,13 +199,13 @@ export default function AddScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Save expense and go to history"
-          accessibilityState={{ disabled: !canSave }}
-          disabled={!canSave}
-          onPress={() => router.push('/history')}
-          style={({ pressed }) => [styles.primaryButton, { opacity: !canSave ? 0.42 : pressed ? 0.82 : 1 }]}>
+          accessibilityState={{ disabled: !canSave || saving }}
+          disabled={!canSave || saving}
+          onPress={save}
+          style={({ pressed }) => [styles.primaryButton, { opacity: !canSave || saving ? 0.42 : pressed ? 0.82 : 1 }]}>
           <Plus size={20} color="#FFFFFF" strokeWidth={2.5} />
           <ThemedText type="smallBold" style={styles.primaryButtonText}>
-            Save expense
+            {saving ? 'Saving…' : transactionType === 'income' ? 'Save income' : 'Save expense'}
           </ThemedText>
         </Pressable>
         <ThemedView type="backgroundElement" style={styles.walletHint}>
@@ -196,6 +240,17 @@ const styles = StyleSheet.create({
   headerCopy: {
     flex: 1,
     gap: Spacing.one,
+  },
+  typeToggle: {
+    flexDirection: 'row',
+    gap: Spacing.two,
+  },
+  typeChip: {
+    minHeight: 42,
+    borderRadius: 999,
+    paddingHorizontal: Spacing.three,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerIcon: {
     width: 48,
@@ -249,10 +304,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: Spacing.three,
   },
+  categoryHeaderActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    justifyContent: 'flex-end',
+    gap: Spacing.two,
+  },
   chipGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: Spacing.two,
+  },
+  emptyCategory: {
+    width: '100%',
+    minHeight: 54,
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.one,
   },
   categoryChip: {
     minHeight: 42,

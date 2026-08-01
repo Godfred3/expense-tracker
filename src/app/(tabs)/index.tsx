@@ -7,28 +7,39 @@ import { ThemedText } from '@/components/themed-text';
 import { ThemedView } from '@/components/themed-view';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { formatCurrency, useTransactions } from '@/lib/transactions';
 
-const summary = [
-  { label: 'Income', value: '$4,200', helper: '+12% this month', tone: '#16A34A', icon: ArrowDownLeft },
-  { label: 'Expenses', value: '$1,847', helper: '63% of budget', tone: '#EF4444', icon: ArrowUpRight },
-];
-
-const categories = [
-  { name: 'Food', amount: '$420', percent: 72, color: '#F59E0B' },
-  { name: 'Transport', amount: '$180', percent: 42, color: '#3B82F6' },
-  { name: 'Bills', amount: '$640', percent: 86, color: '#8B5CF6' },
-];
-
-const recentTransactions = [
-  { merchant: 'Freshmart Groceries', category: 'Food', amount: '-$42.80', time: 'Today, 9:24 AM' },
-  { merchant: 'Design contract', category: 'Income', amount: '+$1,200.00', time: 'Yesterday, 4:16 PM' },
-  { merchant: 'Fiber Internet', category: 'Bills', amount: '-$64.00', time: 'Jun 26, 8:00 AM' },
-];
+const categoryColors: Record<string, string> = {
+  Food: '#F59E0B', Transport: '#3B82F6', Bills: '#8B5CF6', Shopping: '#EC4899', Health: '#10B981', Other: '#64748B',
+};
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const router = useRouter();
   const theme = useTheme();
+  const { transactions, budget } = useTransactions();
+  const now = new Date();
+  const currentMonthTransactions = transactions.filter((item) => {
+    const date = new Date(item.date);
+    return date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth();
+  });
+  const income = currentMonthTransactions.filter((item) => item.type === 'income').reduce((sum, item) => sum + item.amount, 0);
+  const expenses = currentMonthTransactions.filter((item) => item.type === 'expense').reduce((sum, item) => sum + item.amount, 0);
+  const budgetPercent = budget > 0 ? Math.min(100, Math.round((expenses / budget) * 100)) : 0;
+  const summary = [
+    { label: 'Income', value: formatCurrency(income), helper: 'Total recorded', tone: '#16A34A', icon: ArrowDownLeft },
+    { label: 'Expenses', value: formatCurrency(expenses), helper: 'Total recorded', tone: '#EF4444', icon: ArrowUpRight },
+  ];
+  const categoryTotals = currentMonthTransactions.filter((item) => item.type === 'expense').reduce<Record<string, number>>((totals, item) => {
+    totals[item.category] = (totals[item.category] ?? 0) + item.amount;
+    return totals;
+  }, {});
+  const categories = Object.entries(categoryTotals).slice(0, 3).map(([name, amount]) => ({
+    name, amount: formatCurrency(amount), percent: expenses ? Math.round((amount / expenses) * 100) : 0, color: categoryColors[name] ?? categoryColors.Other,
+  }));
+  const recentTransactions = currentMonthTransactions.slice(0, 3).map((item) => ({
+    id: item.id, merchant: item.merchant, category: item.category, amount: `${item.type === 'income' ? '+' : '-'}${formatCurrency(item.amount)}`, time: new Date(item.date).toLocaleString([], { month: 'short', day: 'numeric' }),
+  }));
 
   return (
     <ScrollView
@@ -48,6 +59,7 @@ export default function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="View notifications"
+          onPress={() => router.push('/notifications')}
           style={({ pressed }) => [
             styles.iconButton,
             { backgroundColor: theme.backgroundElement, opacity: pressed ? 0.75 : 1 },
@@ -62,7 +74,7 @@ export default function HomeScreen() {
             <WalletCards size={22} color="#FFFFFF" strokeWidth={2.4} />
           </View>
           <ThemedView type="backgroundSelected" style={styles.monthPill}>
-            <ThemedText type="smallBold">June</ThemedText>
+            <ThemedText type="smallBold">This month</ThemedText>
           </ThemedView>
         </View>
 
@@ -70,9 +82,9 @@ export default function HomeScreen() {
           <ThemedText type="small" themeColor="textSecondary">
             Total balance
           </ThemedText>
-          <ThemedText type="title">$6,553.40</ThemedText>
+          <ThemedText type="title">{formatCurrency(income - expenses)}</ThemedText>
           <ThemedText type="small" themeColor="textSecondary">
-            You have $2,353.40 left after planned bills.
+            Your recorded income minus expenses.
           </ThemedText>
         </View>
 
@@ -80,11 +92,11 @@ export default function HomeScreen() {
           <View style={styles.budgetHeader}>
             <ThemedText type="smallBold">Monthly budget</ThemedText>
             <ThemedText type="small" themeColor="textSecondary">
-              $1,847 / $3,000
+              {formatCurrency(expenses)} / {formatCurrency(budget)}
             </ThemedText>
           </View>
           <View style={[styles.progressTrack, { backgroundColor: theme.backgroundSelected }]}>
-            <View style={styles.progressFill} />
+            <View style={[styles.progressFill, { width: `${budgetPercent}%` }]} />
           </View>
         </View>
       </ThemedView>
@@ -126,12 +138,12 @@ export default function HomeScreen() {
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Review spending insights"
-          onPress={() => router.push('/history')}
+          onPress={() => router.push({ pathname: '/add', params: { type: 'income' } })}
           style={({ pressed }) => [
             styles.secondaryAction,
             { backgroundColor: theme.backgroundElement, opacity: pressed ? 0.75 : 1 },
           ]}>
-          <ThemedText type="smallBold">Insights</ThemedText>
+            <ThemedText type="smallBold">Add income</ThemedText>
           <ChevronRight size={18} color={theme.text} strokeWidth={2.5} />
         </Pressable>
       </View>
@@ -143,7 +155,7 @@ export default function HomeScreen() {
             This month
           </ThemedText>
         </View>
-        {categories.map((category) => (
+        {categories.length ? categories.map((category) => (
           <View key={category.name} style={styles.categoryRow}>
             <View style={styles.categoryMeta}>
               <View style={[styles.categoryDot, { backgroundColor: category.color }]} />
@@ -161,18 +173,20 @@ export default function HomeScreen() {
             </View>
             <ThemedText type="smallBold">{category.amount}</ThemedText>
           </View>
-        ))}
+        )) : <View style={styles.emptyState}><ThemedText type="default" themeColor="textSecondary">No spending recorded this month.</ThemedText><Pressable onPress={() => router.push('/add')}><ThemedText type="smallBold">Add your first expense</ThemedText></Pressable></View>}
       </ThemedView>
 
       <ThemedView type="backgroundElement" style={styles.card}>
         <View style={styles.sectionHeader}>
           <ThemedText type="smallBold">Recent activity</ThemedText>
-          <ThemedText type="small" themeColor="textSecondary">
+          <Pressable onPress={() => router.push('/history')}>
+            <ThemedText type="small" themeColor="textSecondary">
             View all
-          </ThemedText>
+            </ThemedText>
+          </Pressable>
         </View>
-        {recentTransactions.map((item) => (
-          <View key={item.merchant} style={styles.transactionRow}>
+        {recentTransactions.length ? recentTransactions.map((item) => (
+          <Pressable key={item.id} onPress={() => router.push(`/transaction/${item.id}`)} style={styles.transactionRow}>
             <View style={styles.transactionCopy}>
               <ThemedText type="default">{item.merchant}</ThemedText>
               <ThemedText type="small" themeColor="textSecondary">
@@ -182,8 +196,8 @@ export default function HomeScreen() {
             <ThemedText type="smallBold" style={item.amount.startsWith('+') ? styles.positiveAmount : undefined}>
               {item.amount}
             </ThemedText>
-          </View>
-        ))}
+          </Pressable>
+        )) : <View style={styles.emptyState}><ThemedText type="default" themeColor="textSecondary">No transactions recorded this month.</ThemedText><Pressable onPress={() => router.push('/add')}><ThemedText type="smallBold">Add a transaction</ThemedText></Pressable></View>}
       </ThemedView>
     </ScrollView>
   );
@@ -227,6 +241,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     justifyContent: 'space-between',
     alignItems: 'center',
+    flexWrap: 'wrap',
     gap: Spacing.three,
   },
   walletIcon: {
@@ -251,6 +266,7 @@ const styles = StyleSheet.create({
   budgetHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
+    flexWrap: 'wrap',
     gap: Spacing.three,
   },
   progressTrack: {
@@ -259,7 +275,6 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   progressFill: {
-    width: '62%',
     height: '100%',
     borderRadius: 999,
     backgroundColor: '#111827',
@@ -363,9 +378,15 @@ const styles = StyleSheet.create({
   },
   transactionCopy: {
     flex: 1,
+    minWidth: 0,
     gap: Spacing.one,
   },
   positiveAmount: {
     color: '#16A34A',
+  },
+  emptyState: {
+    alignItems: 'center',
+    gap: Spacing.two,
+    paddingVertical: Spacing.three,
   },
 });
